@@ -10,6 +10,13 @@ export const BULLET_SPEED = 520;
 export const FIRE_INTERVAL = 0.25;
 export const MAX_LIVES = 3;
 export const EXPLOSION_DURATION = 0.6;
+export const ITEM_EVERY = 20; // 장애물이 이만큼 나올 때마다 파워업 하나가 같이 내려온다.
+export const POWER_DURATION = 20; // 초
+export const ITEM_SIZE = 30;
+export const ITEM_SPEED = 100;
+// 파워업 중에는 장애물이 더 빠르고 더 자주 나온다.
+export const POWERED_SPEED_FACTOR = 1.3;
+export const POWERED_SPAWN_FACTOR = 0.7;
 
 export type ObstacleKind = "bug" | "hotfix" | "todo" | "debt";
 
@@ -74,13 +81,76 @@ export const OBSTACLE_SPECS: Record<ObstacleKind, ObstacleSpec> = {
 
 export const OBSTACLE_KINDS = Object.keys(OBSTACLE_SPECS) as ObstacleKind[];
 
+export type PowerKind = "triple" | "rapid" | "pierce";
+
+export type PowerSpec = {
+  label: string;
+  description: string;
+  color: string;
+  fireInterval: number;
+  spread: number[]; // 발사할 총알의 가로 속도(px/s). 개수가 곧 발수다.
+  pierce: boolean;
+};
+
+export const POWER_SPECS: Record<PowerKind, PowerSpec> = {
+  triple: {
+    label: "3발",
+    description: "총알 3발 부채꼴",
+    color: "#34d399",
+    fireInterval: FIRE_INTERVAL,
+    spread: [-150, 0, 150],
+    pierce: false,
+  },
+  rapid: {
+    label: "연사",
+    description: "연사 속도 2.5배",
+    color: "#f472b6",
+    fireInterval: 0.1,
+    spread: [0],
+    pierce: false,
+  },
+  pierce: {
+    label: "관통",
+    description: "장애물을 뚫는 총알",
+    color: "#60a5fa",
+    fireInterval: FIRE_INTERVAL,
+    spread: [0],
+    pierce: true,
+  },
+};
+
+export const POWER_KINDS = Object.keys(POWER_SPECS) as PowerKind[];
+const DEFAULT_GUN: PowerSpec = {
+  label: "기본",
+  description: "총알 1발",
+  color: "#fef08a",
+  fireInterval: FIRE_INTERVAL,
+  spread: [0],
+  pierce: false,
+};
+
 export type Box = { x: number; y: number };
-export type Obstacle = Box & { kind: ObstacleKind; hp: number; speed: number };
+export type Obstacle = Box & {
+  id: number;
+  kind: ObstacleKind;
+  hp: number;
+  speed: number;
+};
+export type Bullet = Box & {
+  vx: number;
+  style: PowerKind | "normal";
+  pierce: boolean;
+  hitIds: number[]; // 관통탄이 이미 맞힌 장애물
+};
+export type Item = Box & { kind: PowerKind };
+export type ActivePower = { kind: PowerKind; remaining: number };
 
 export type GameState = {
   playerX: number; // 플레이어의 왼쪽 가장자리
-  bullets: Box[];
+  bullets: Bullet[];
   obstacles: Obstacle[];
+  items: Item[];
+  power: ActivePower | null;
   score: number;
   lives: number;
   explosions: Explosion[];
@@ -88,6 +158,8 @@ export type GameState = {
   cooldown: number;
   spawnTimer: number;
   elapsed: number;
+  nextId: number;
+  sinceItem: number; // 마지막 파워업 이후 나온 장애물 수
 };
 
 /** 부수지 못한 장애물이 터지는 효과. x, y는 폭발 중심이다. */
@@ -106,6 +178,8 @@ export function createState(): GameState {
     playerX: (WIDTH - PLAYER_W) / 2,
     bullets: [],
     obstacles: [],
+    items: [],
+    power: null,
     score: 0,
     lives: MAX_LIVES,
     explosions: [],
@@ -113,6 +187,8 @@ export function createState(): GameState {
     cooldown: 0,
     spawnTimer: 0.5,
     elapsed: 0,
+    nextId: 1,
+    sinceItem: 0,
   };
 }
 
@@ -152,46 +228,81 @@ export function step(
     Math.max(0, prev.playerX + dir * PLAYER_SPEED * dt),
   );
 
+  // 파워업은 20초가 지나면 끝나고 기본 총으로 돌아간다.
+  let power: ActivePower | null = prev.power
+    ? { ...prev.power, remaining: prev.power.remaining - dt }
+    : null;
+  if (power && power.remaining <= 0) power = null;
+  const powered = power !== null;
+
+  const gun = power ? POWER_SPECS[power.kind] : DEFAULT_GUN;
   let cooldown = Math.max(0, prev.cooldown - dt);
-  let bullets = prev.bullets
-    .map((b) => ({ x: b.x, y: b.y - BULLET_SPEED * dt }))
-    .filter((b) => b.y + BULLET_H > 0);
+  let bullets: Bullet[] = prev.bullets
+    .map((b) => ({ ...b, x: b.x + b.vx * dt, y: b.y - BULLET_SPEED * dt }))
+    .filter((b) => b.y + BULLET_H > 0 && b.x + BULLET_W > 0 && b.x < WIDTH);
   if (input.fire && cooldown === 0) {
-    bullets.push({
-      x: playerX + (PLAYER_W - BULLET_W) / 2,
-      y: PLAYER_Y - BULLET_H,
-    });
-    cooldown = FIRE_INTERVAL;
+    for (const vx of gun.spread) {
+      bullets.push({
+        x: playerX + (PLAYER_W - BULLET_W) / 2,
+        y: PLAYER_Y - BULLET_H,
+        vx,
+        style: power ? power.kind : "normal",
+        pierce: gun.pierce,
+        hitIds: [],
+      });
+    }
+    cooldown = gun.fireInterval;
   }
 
+  const speedFactor = powered ? POWERED_SPEED_FACTOR : 1;
   let obstacles = prev.obstacles.map((o) => ({ ...o, y: o.y + o.speed * dt }));
+  let items = prev.items
+    .map((i) => ({ ...i, y: i.y + ITEM_SPEED * dt }))
+    .filter((i) => i.y < HEIGHT);
+  let nextId = prev.nextId;
+  let sinceItem = prev.sinceItem;
   let spawnTimer = prev.spawnTimer - dt;
   if (spawnTimer <= 0) {
     const kind = pickKind(rand());
     const spec = OBSTACLE_SPECS[kind];
     obstacles.push({
+      id: nextId++,
       x: rand() * (WIDTH - spec.w),
       y: -spec.h,
       kind,
       hp: spec.hp,
-      speed: spec.speed * (0.9 + rand() * 0.3) + elapsed * 1.5,
+      speed:
+        (spec.speed * (0.9 + rand() * 0.3) + elapsed * 1.5) * speedFactor,
     });
     // 시간이 지날수록 더 자주 나온다.
-    spawnTimer = Math.max(0.45, 1.2 - elapsed * 0.01);
+    spawnTimer =
+      Math.max(0.45, 1.2 - elapsed * 0.01) *
+      (powered ? POWERED_SPAWN_FACTOR : 1);
+
+    sinceItem += 1;
+    if (sinceItem >= ITEM_EVERY) {
+      sinceItem = 0;
+      items.push({
+        x: rand() * (WIDTH - ITEM_SIZE),
+        y: -ITEM_SIZE,
+        kind: POWER_KINDS[Math.floor(rand() * POWER_KINDS.length)],
+      });
+    }
   }
 
-  // 총알과 장애물 충돌: 총알은 사라지고, 장애물은 내구도가 줄어 0이 되면 부서진다.
+  // 총알과 장애물 충돌. 일반탄은 사라지고, 관통탄은 장애물마다 한 번씩 맞히며 계속 날아간다.
   let score = prev.score;
-  const hitBullets = new Set<Box>();
+  const consumed = new Set<Bullet>();
   obstacles = obstacles.flatMap((o) => {
     const spec = OBSTACLE_SPECS[o.kind];
     let hp = o.hp;
     for (const b of bullets) {
       if (hp <= 0) break;
-      if (hitBullets.has(b)) continue;
+      if (consumed.has(b) || b.hitIds.includes(o.id)) continue;
       if (overlap(b, BULLET_W, BULLET_H, o, spec.w, spec.h)) {
-        hitBullets.add(b);
         hp -= 1;
+        if (b.pierce) b.hitIds = [...b.hitIds, o.id];
+        else consumed.add(b);
       }
     }
     if (hp <= 0) {
@@ -200,7 +311,21 @@ export function step(
     }
     return [{ ...o, hp }];
   });
-  bullets = bullets.filter((b) => !hitBullets.has(b));
+  bullets = bullets.filter((b) => !consumed.has(b));
+
+  // 플레이어가 파워업을 먹으면 새 총으로 바뀌고 20초가 다시 시작된다.
+  items = items.filter((i) => {
+    const taken = overlap(
+      { x: playerX, y: PLAYER_Y },
+      PLAYER_W,
+      PLAYER_H,
+      i,
+      ITEM_SIZE,
+      ITEM_SIZE,
+    );
+    if (taken) power = { kind: i.kind, remaining: POWER_DURATION };
+    return !taken;
+  });
 
   // 바닥에 닿거나 플레이어와 부딪힌 장애물은 사라지고 목숨이 하나 줄어든다.
   const player = { x: playerX, y: PLAYER_Y };
@@ -230,6 +355,8 @@ export function step(
     playerX,
     bullets,
     obstacles,
+    items,
+    power,
     score,
     lives: Math.max(0, lives),
     explosions,
@@ -237,6 +364,8 @@ export function step(
     cooldown,
     spawnTimer,
     elapsed,
+    nextId,
+    sinceItem,
   };
 }
 
