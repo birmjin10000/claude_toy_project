@@ -10,13 +10,17 @@ export const BULLET_SPEED = 520;
 export const FIRE_INTERVAL = 0.25;
 export const MAX_LIVES = 3;
 export const EXPLOSION_DURATION = 0.6;
-export const ITEM_EVERY = 20; // 장애물이 이만큼 나올 때마다 파워업 하나가 같이 내려온다.
-export const POWER_DURATION = 20; // 초
+export const ITEM_EVERY = 25; // 장애물이 이만큼 나올 때마다 파워업 하나가 같이 내려온다.
+export const POWER_DURATION = 10; // 초
 export const ITEM_SIZE = 30;
 export const ITEM_SPEED = 100;
 // 파워업 중에는 장애물이 더 빠르고 더 자주 나온다.
 export const POWERED_SPEED_FACTOR = 1.3;
 export const POWERED_SPAWN_FACTOR = 0.7;
+// 파워업 중에는 이 개수마다 하나씩 좌우로 흔들리며 내려오는 장애물이 나온다.
+export const SWAY_EVERY = 5;
+export const SWAY_AMPLITUDE = 60; // px
+export const SWAY_SPEED = 3; // rad/s
 
 export type ObstacleKind = "bug" | "hotfix" | "todo" | "debt";
 
@@ -135,6 +139,9 @@ export type Obstacle = Box & {
   kind: ObstacleKind;
   hp: number;
   speed: number;
+  baseX: number; // 흔들리는 장애물의 중심선(직선 장애물은 x와 같다)
+  sway: number; // 좌우 흔들림 폭(px). 0이면 직선으로 내려온다.
+  age: number; // 나온 지 지난 시간(초)
 };
 export type Bullet = Box & {
   vx: number;
@@ -228,7 +235,7 @@ export function step(
     Math.max(0, prev.playerX + dir * PLAYER_SPEED * dt),
   );
 
-  // 파워업은 20초가 지나면 끝나고 기본 총으로 돌아간다.
+  // 파워업은 유효기간(POWER_DURATION)이 지나면 끝나고 기본 총으로 돌아간다.
   let power: ActivePower | null = prev.power
     ? { ...prev.power, remaining: prev.power.remaining - dt }
     : null;
@@ -255,7 +262,18 @@ export function step(
   }
 
   const speedFactor = powered ? POWERED_SPEED_FACTOR : 1;
-  let obstacles = prev.obstacles.map((o) => ({ ...o, y: o.y + o.speed * dt }));
+  let obstacles = prev.obstacles.map((o) => {
+    const age = o.age + dt;
+    const w = OBSTACLE_SPECS[o.kind].w;
+    const x =
+      o.sway > 0
+        ? Math.min(
+            WIDTH - w,
+            Math.max(0, o.baseX + Math.sin(age * SWAY_SPEED) * o.sway),
+          )
+        : o.x;
+    return { ...o, x, age, y: o.y + o.speed * dt };
+  });
   let items = prev.items
     .map((i) => ({ ...i, y: i.y + ITEM_SPEED * dt }))
     .filter((i) => i.y < HEIGHT);
@@ -265,9 +283,14 @@ export function step(
   if (spawnTimer <= 0) {
     const kind = pickKind(rand());
     const spec = OBSTACLE_SPECS[kind];
+    const x = rand() * (WIDTH - spec.w);
+    const id = nextId++;
     obstacles.push({
-      id: nextId++,
-      x: rand() * (WIDTH - spec.w),
+      id,
+      x,
+      baseX: x,
+      sway: powered && id % SWAY_EVERY === 0 ? SWAY_AMPLITUDE : 0,
+      age: 0,
       y: -spec.h,
       kind,
       hp: spec.hp,
@@ -313,7 +336,7 @@ export function step(
   });
   bullets = bullets.filter((b) => !consumed.has(b));
 
-  // 플레이어가 파워업을 먹으면 새 총으로 바뀌고 20초가 다시 시작된다.
+  // 플레이어가 파워업을 먹으면 새 총으로 바뀌고 유효기간이 다시 시작된다.
   items = items.filter((i) => {
     const taken = overlap(
       { x: playerX, y: PLAYER_Y },
