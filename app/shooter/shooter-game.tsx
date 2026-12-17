@@ -65,13 +65,78 @@ function drawObstacle(ctx: CanvasRenderingContext2D, o: Obstacle) {
   ctx.fillText(spec.label, x + w / 2, y + h / 2);
 }
 
+/** 40x24 판정 상자 안에 우주선을 그린다. 엔진 불꽃은 시간에 따라 깜빡인다. */
+function drawShip(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  time: number,
+) {
+  const cx = x + PLAYER_W / 2;
+  const flame = 5 + Math.abs(Math.sin(time * 30)) * 5;
+
+  // 엔진 불꽃
+  const fire = ctx.createLinearGradient(0, y + PLAYER_H - 4, 0, y + PLAYER_H + flame);
+  fire.addColorStop(0, "#fde047");
+  fire.addColorStop(1, "rgba(249,115,22,0)");
+  ctx.fillStyle = fire;
+  ctx.beginPath();
+  ctx.moveTo(cx - 5, y + PLAYER_H - 4);
+  ctx.lineTo(cx, y + PLAYER_H + flame);
+  ctx.lineTo(cx + 5, y + PLAYER_H - 4);
+  ctx.fill();
+
+  // 양쪽 날개
+  ctx.fillStyle = "#0ea5e9";
+  ctx.beginPath();
+  ctx.moveTo(cx - 5, y + 8);
+  ctx.lineTo(x, y + PLAYER_H);
+  ctx.lineTo(x + 4, y + PLAYER_H - 8);
+  ctx.lineTo(cx - 5, y + PLAYER_H - 6);
+  ctx.closePath();
+  ctx.moveTo(cx + 5, y + 8);
+  ctx.lineTo(x + PLAYER_W, y + PLAYER_H);
+  ctx.lineTo(x + PLAYER_W - 4, y + PLAYER_H - 8);
+  ctx.lineTo(cx + 5, y + PLAYER_H - 6);
+  ctx.closePath();
+  ctx.fill();
+
+  // 동체
+  const body = ctx.createLinearGradient(x, 0, x + PLAYER_W, 0);
+  body.addColorStop(0, "#bae6fd");
+  body.addColorStop(0.5, "#ffffff");
+  body.addColorStop(1, "#7dd3fc");
+  ctx.fillStyle = body;
+  ctx.beginPath();
+  ctx.moveTo(cx, y);
+  ctx.quadraticCurveTo(cx + 9, y + 10, cx + 8, y + PLAYER_H - 2);
+  ctx.lineTo(cx - 8, y + PLAYER_H - 2);
+  ctx.quadraticCurveTo(cx - 9, y + 10, cx, y);
+  ctx.fill();
+
+  // 조종석
+  ctx.fillStyle = "#1e3a8a";
+  ctx.beginPath();
+  ctx.ellipse(cx, y + 10, 3, 5, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.fillStyle = "rgba(255,255,255,0.7)";
+  ctx.fillRect(cx - 1.5, y + 7, 1.5, 3);
+}
+
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
-  ctx.fillStyle = "#38bdf8";
-  ctx.fillRect(s.playerX, PLAYER_Y, PLAYER_W, PLAYER_H);
-  ctx.fillStyle = "#facc15";
-  for (const b of s.bullets) ctx.fillRect(b.x, b.y, BULLET_W, BULLET_H);
+  drawShip(ctx, s.playerX, PLAYER_Y, s.elapsed);
+  ctx.save();
+  ctx.shadowColor = "#fde047";
+  ctx.shadowBlur = 8;
+  ctx.fillStyle = "#fef08a";
+  for (const b of s.bullets) {
+    ctx.beginPath();
+    ctx.roundRect(b.x, b.y, BULLET_W, BULLET_H, 2);
+    ctx.fill();
+  }
+  ctx.restore();
   for (const o of s.obstacles) drawObstacle(ctx, o);
 }
 
