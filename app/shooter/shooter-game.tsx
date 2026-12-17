@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import {
   BULLET_H,
   BULLET_W,
+  EXPLOSION_DURATION,
   HEIGHT,
   MAX_LIVES,
   OBSTACLE_SPECS,
@@ -24,6 +25,7 @@ import {
   step,
   type GameState,
   type Input,
+  type Explosion,
   type Obstacle,
 } from "@/lib/shooter";
 
@@ -130,6 +132,44 @@ function drawShip(
   ctx.fillRect(cx - 1.5, y + 7, 1.5, 3);
 }
 
+/** 번쩍이는 중심, 퍼지는 충격 고리, 사방으로 튀는 파편으로 폭발을 그린다. */
+function drawExplosion(ctx: CanvasRenderingContext2D, e: Explosion) {
+  const p = e.age / EXPLOSION_DURATION; // 0 → 1
+  const fade = 1 - p;
+  const radius = e.size * (0.3 + p * 0.9);
+  ctx.save();
+
+  const glow = ctx.createRadialGradient(e.x, e.y, 0, e.x, e.y, radius);
+  glow.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+  glow.addColorStop(0.4, `rgba(253,224,71,${0.8 * fade})`);
+  glow.addColorStop(1, "rgba(249,115,22,0)");
+  ctx.fillStyle = glow;
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, radius, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.globalAlpha = fade;
+  ctx.strokeStyle = e.color;
+  ctx.lineWidth = 3 * fade + 1;
+  ctx.beginPath();
+  ctx.arc(e.x, e.y, radius * 1.1, 0, Math.PI * 2);
+  ctx.stroke();
+
+  ctx.fillStyle = e.color;
+  const count = 10;
+  for (let i = 0; i < count; i++) {
+    const angle = (i / count) * Math.PI * 2 + (i % 2) * 0.3;
+    const dist = e.size * (0.2 + p * 1.1) * (i % 3 === 0 ? 1 : 0.7);
+    ctx.fillRect(
+      e.x + Math.cos(angle) * dist - 2,
+      e.y + Math.sin(angle) * dist - 2,
+      4 * fade + 1,
+      4 * fade + 1,
+    );
+  }
+  ctx.restore();
+}
+
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
@@ -145,6 +185,7 @@ function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   }
   ctx.restore();
   for (const o of s.obstacles) drawObstacle(ctx, o);
+  for (const e of s.explosions) drawExplosion(ctx, e);
 }
 
 export function ShooterGame() {

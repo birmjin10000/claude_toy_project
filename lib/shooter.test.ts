@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 
 import {
+  EXPLOSION_DURATION,
   HEIGHT,
   MAX_LIVES,
   OBSTACLE_KINDS,
@@ -61,6 +62,26 @@ test("바닥에 닿으면 목숨이 하나 줄고 장애물은 사라진다", ()
   expect(next.lives).toBe(MAX_LIVES - 1);
   expect(next.obstacles).toHaveLength(0);
   expect(next.over).toBe(false);
+});
+
+test("부수지 못한 장애물은 터지는 효과를 남기고, 시간이 지나면 사라진다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.playerX = 0;
+  s.obstacles = [obstacle("debt", 200, HEIGHT - OBSTACLE_SPECS.debt.h - 1, 100)];
+  const hit = step(s, idle, 0.1);
+  expect(hit.explosions).toHaveLength(1);
+  expect(hit.explosions[0].color).toBe(OBSTACLE_SPECS.debt.color);
+  const later = step(hit, idle, EXPLOSION_DURATION + 0.1);
+  expect(later.explosions).toHaveLength(0);
+});
+
+test("총알로 부순 장애물은 폭발 효과를 남기지 않는다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 80)];
+  const after = step(step(s, { ...idle, fire: true }, 0.01), idle, 0.1);
+  expect(after.explosions).toHaveLength(0);
 });
 
 test("플레이어와 부딪히면 목숨이 하나 준다", () => {

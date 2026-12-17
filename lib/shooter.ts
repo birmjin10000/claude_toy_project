@@ -9,6 +9,7 @@ export const BULLET_H = 12;
 export const BULLET_SPEED = 520;
 export const FIRE_INTERVAL = 0.25;
 export const MAX_LIVES = 3;
+export const EXPLOSION_DURATION = 0.6;
 
 export type ObstacleKind = "bug" | "hotfix" | "todo" | "debt";
 
@@ -82,10 +83,20 @@ export type GameState = {
   obstacles: Obstacle[];
   score: number;
   lives: number;
+  explosions: Explosion[];
   over: boolean;
   cooldown: number;
   spawnTimer: number;
   elapsed: number;
+};
+
+/** 부수지 못한 장애물이 터지는 효과. x, y는 폭발 중심이다. */
+export type Explosion = {
+  x: number;
+  y: number;
+  size: number; // 폭발 반경의 기준(장애물 폭)
+  color: string;
+  age: number; // 초
 };
 
 export type Input = { left: boolean; right: boolean; fire: boolean };
@@ -97,6 +108,7 @@ export function createState(): GameState {
     obstacles: [],
     score: 0,
     lives: MAX_LIVES,
+    explosions: [],
     over: false,
     cooldown: 0,
     spawnTimer: 0.5,
@@ -122,7 +134,16 @@ export function step(
   dt: number,
   rand: () => number = Math.random,
 ): GameState {
-  if (prev.over) return prev;
+  if (prev.over) {
+    // 게임 오버 뒤에도 마지막 폭발은 끝까지 보여 준다.
+    if (prev.explosions.length === 0) return prev;
+    return {
+      ...prev,
+      explosions: prev.explosions
+        .map((e) => ({ ...e, age: e.age + dt }))
+        .filter((e) => e.age < EXPLOSION_DURATION),
+    };
+  }
 
   const elapsed = prev.elapsed + dt;
   const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0);
@@ -184,12 +205,24 @@ export function step(
   // 바닥에 닿거나 플레이어와 부딪힌 장애물은 사라지고 목숨이 하나 줄어든다.
   const player = { x: playerX, y: PLAYER_Y };
   let lives = prev.lives;
+  const explosions = prev.explosions
+    .map((e) => ({ ...e, age: e.age + dt }))
+    .filter((e) => e.age < EXPLOSION_DURATION);
   obstacles = obstacles.filter((o) => {
     const spec = OBSTACLE_SPECS[o.kind];
     const crashed =
       o.y + spec.h >= HEIGHT ||
       overlap(player, PLAYER_W, PLAYER_H, o, spec.w, spec.h);
-    if (crashed) lives -= 1;
+    if (crashed) {
+      lives -= 1;
+      explosions.push({
+        x: o.x + spec.w / 2,
+        y: Math.min(o.y + spec.h / 2, HEIGHT - spec.h / 2),
+        size: spec.w,
+        color: spec.color,
+        age: 0,
+      });
+    }
     return !crashed;
   });
 
@@ -199,6 +232,7 @@ export function step(
     obstacles,
     score,
     lives: Math.max(0, lives),
+    explosions,
     over: lives <= 0,
     cooldown,
     spawnTimer,
