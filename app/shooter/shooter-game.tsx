@@ -2,6 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import {
+  SCORE_STORAGE_KEY,
+  addRecord,
+  formatRecordTime,
+  parseRecords,
+  type ScoreRecord,
+} from "@/lib/shooter-scores";
 import { Button } from "@/components/ui/button";
 import {
   BULLET_H,
@@ -147,6 +154,13 @@ export function ShooterGame() {
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(MAX_LIVES);
   const [over, setOver] = useState(false);
+  const [records, setRecords] = useState<ScoreRecord[]>([]);
+
+  // 저장된 기록은 브라우저에서만 읽을 수 있어서 마운트 후에 불러온다.
+  useEffect(() => {
+    // eslint-disable-next-line react-hooks/set-state-in-effect
+    setRecords(parseRecords(localStorage.getItem(SCORE_STORAGE_KEY)));
+  }, []);
 
   const restart = useCallback(() => {
     stateRef.current = createState();
@@ -178,7 +192,16 @@ export function ShooterGame() {
       stateRef.current = next;
       if (next.score !== prev.score) setScore(next.score);
       if (next.lives !== prev.lives) setLives(next.lives);
-      if (next.over && !prev.over) setOver(true);
+      if (next.over && !prev.over) {
+        setOver(true);
+        const updated = addRecord(
+          parseRecords(localStorage.getItem(SCORE_STORAGE_KEY)),
+          next.score,
+          Date.now(),
+        );
+        localStorage.setItem(SCORE_STORAGE_KEY, JSON.stringify(updated));
+        setRecords(updated);
+      }
       draw(ctx, next);
       raf = requestAnimationFrame(loop);
     };
@@ -192,6 +215,7 @@ export function ShooterGame() {
   }, []);
 
   return (
+    <div className="flex flex-col items-center gap-6 md:flex-row md:items-start">
     <div className="flex flex-col items-center gap-3">
       <div className="flex items-center gap-6 text-lg font-medium">
         <p aria-live="polite">
@@ -219,6 +243,33 @@ export function ShooterGame() {
       <p className="text-sm text-muted-foreground">
         ← → 또는 A / D로 이동, 스페이스로 발사
       </p>
+    </div>
+      <aside
+        className="w-72 rounded-lg border p-4"
+        aria-label="점수 기록판"
+        data-testid="scoreboard"
+      >
+        <h2 className="mb-3 font-heading text-lg font-semibold">기록판 TOP 10</h2>
+        {records.length === 0 ? (
+          <p className="text-sm text-muted-foreground">아직 기록이 없습니다.</p>
+        ) : (
+          <ol className="flex flex-col gap-1.5 text-sm">
+            {records.map((r, i) => (
+              <li key={`${r.at}-${i}`} className="flex items-baseline gap-2">
+                <span className="w-5 text-right text-muted-foreground">
+                  {i + 1}
+                </span>
+                <span className="w-12 text-right font-semibold tabular-nums">
+                  {r.score}
+                </span>
+                <span className="text-muted-foreground tabular-nums">
+                  {formatRecordTime(r.at)}
+                </span>
+              </li>
+            ))}
+          </ol>
+        )}
+      </aside>
     </div>
   );
 }
