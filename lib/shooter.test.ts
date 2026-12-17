@@ -2,6 +2,12 @@ import { expect, test } from "vitest";
 
 import {
   EXPLOSION_DURATION,
+  ITEM_EVERY,
+  POWERED_SPEED_FACTOR,
+  POWER_DURATION,
+  POWER_KINDS,
+  POWER_SPECS,
+  PLAYER_W,
   HEIGHT,
   MAX_LIVES,
   OBSTACLE_KINDS,
@@ -12,10 +18,11 @@ import {
   type ObstacleKind,
 } from "@/lib/shooter";
 
+let nextTestId = 100;
 const idle = { left: false, right: false, fire: false };
 
 function obstacle(kind: ObstacleKind, x: number, y: number, speed = 0) {
-  return { kind, x, y, speed, hp: OBSTACLE_SPECS[kind].hp };
+  return { id: nextTestId++, kind, x, y, speed, hp: OBSTACLE_SPECS[kind].hp };
 }
 
 test("장애물 종류는 3개 이상이고 모양·문구·내구도·점수가 서로 다르다", () => {
@@ -112,4 +119,98 @@ test("플레이어는 화면 밖으로 나가지 않는다", () => {
   s.spawnTimer = 99;
   const left = step(s, { ...idle, left: true }, 10);
   expect(left.playerX).toBe(0);
+});
+
+const fire = { ...idle, fire: true };
+
+test("파워업 종류는 3개 이상이고 서로 다르게 동작한다", () => {
+  expect(POWER_KINDS.length).toBeGreaterThanOrEqual(3);
+  expect(POWER_SPECS.triple.spread).toHaveLength(3);
+  expect(POWER_SPECS.rapid.fireInterval).toBeLessThan(POWER_SPECS.pierce.fireInterval);
+  expect(POWER_SPECS.pierce.pierce).toBe(true);
+});
+
+test("기본 총은 한 발만 쏜다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  expect(step(s, fire, 0.01).bullets).toHaveLength(1);
+});
+
+test("장애물이 20개 나올 때마다 파워업 하나가 같이 내려온다", () => {
+  let s = createState();
+  s.lives = 999;
+  s.spawnTimer = 0;
+  const rand = () => 0.5;
+  for (let i = 1; i < ITEM_EVERY; i++) {
+    s = step(s, idle, 1.3, rand);
+    s.spawnTimer = 0;
+  }
+  expect(s.items).toHaveLength(0);
+  s = step(s, idle, 1.3, rand);
+  expect(s.items).toHaveLength(1);
+  expect(POWER_KINDS).toContain(s.items[0].kind);
+});
+
+test("파워업을 먹으면 20초짜리 새 총으로 바뀐다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.items = [{ x: s.playerX + PLAYER_W / 2 - 15, y: PLAYER_Y, kind: "triple" }];
+  const next = step(s, idle, 0.01);
+  expect(next.items).toHaveLength(0);
+  expect(next.power).toEqual({ kind: "triple", remaining: POWER_DURATION });
+});
+
+test("3발 파워업은 총알 세 발을 서로 다른 방향으로 쏜다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.power = { kind: "triple", remaining: 20 };
+  const next = step(s, fire, 0.01);
+  expect(next.bullets).toHaveLength(3);
+  expect(new Set(next.bullets.map((b) => b.vx)).size).toBe(3);
+});
+
+test("연사 파워업은 발사 간격이 짧다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.power = { kind: "rapid", remaining: 20 };
+  const first = step(s, fire, 0.01);
+  const second = step(first, fire, POWER_SPECS.rapid.fireInterval + 0.01);
+  expect(second.bullets.length).toBe(first.bullets.length + 1);
+});
+
+test("관통 파워업 총알은 겹친 장애물을 모두 부수고 계속 날아간다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.power = { kind: "pierce", remaining: 20 };
+  const h = OBSTACLE_SPECS.bug.h;
+  s.obstacles = [
+    obstacle("bug", s.playerX, PLAYER_Y - 60),
+    obstacle("bug", s.playerX, PLAYER_Y - 60 - h - 4),
+  ];
+  let cur = step(s, fire, 0.01);
+  for (let i = 0; i < 8; i++) cur = step(cur, idle, 0.05);
+  expect(cur.score).toBe(OBSTACLE_SPECS.bug.score * 2);
+  expect(cur.bullets.length).toBeGreaterThan(0);
+});
+
+test("파워업은 20초가 지나면 기본 총으로 돌아간다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.power = { kind: "triple", remaining: 0.05 };
+  const next = step(s, fire, 0.1);
+  expect(next.power).toBeNull();
+  expect(next.bullets).toHaveLength(1);
+});
+
+test("파워업 중에는 장애물이 더 빠르고 더 자주 나온다", () => {
+  const rand = () => 0.5;
+  const base = createState();
+  base.spawnTimer = 0;
+  const powered = createState();
+  powered.spawnTimer = 0;
+  powered.power = { kind: "rapid", remaining: 20 };
+  const a = step(base, idle, 0.01, rand);
+  const b = step(powered, idle, 0.01, rand);
+  expect(b.obstacles[0].speed).toBeCloseTo(a.obstacles[0].speed * POWERED_SPEED_FACTOR);
+  expect(b.spawnTimer).toBeLessThan(a.spawnTimer);
 });

@@ -15,6 +15,8 @@ import {
   BULLET_W,
   EXPLOSION_DURATION,
   HEIGHT,
+  ITEM_SIZE,
+  POWER_SPECS,
   MAX_LIVES,
   OBSTACLE_SPECS,
   PLAYER_H,
@@ -25,7 +27,9 @@ import {
   step,
   type GameState,
   type Input,
+  type ActivePower,
   type Explosion,
+  type Item,
   type Obstacle,
 } from "@/lib/shooter";
 
@@ -170,15 +174,42 @@ function drawExplosion(ctx: CanvasRenderingContext2D, e: Explosion) {
   ctx.restore();
 }
 
+/** 내려오는 파워업. 종류 색의 빛나는 구슬 위에 이름을 적는다. */
+function drawItem(ctx: CanvasRenderingContext2D, i: Item, time: number) {
+  const spec = POWER_SPECS[i.kind];
+  const cx = i.x + ITEM_SIZE / 2;
+  const cy = i.y + ITEM_SIZE / 2;
+  const pulse = 1 + Math.sin(time * 8) * 0.08;
+  ctx.save();
+  ctx.shadowColor = spec.color;
+  ctx.shadowBlur = 14;
+  ctx.fillStyle = spec.color;
+  ctx.beginPath();
+  ctx.arc(cx, cy, (ITEM_SIZE / 2) * pulse, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.shadowBlur = 0;
+  ctx.strokeStyle = "#ffffff";
+  ctx.lineWidth = 2;
+  ctx.stroke();
+  ctx.fillStyle = "#0f172a";
+  ctx.font = "bold 12px sans-serif";
+  ctx.textAlign = "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(spec.label, cx, cy);
+  ctx.restore();
+}
+
 function draw(ctx: CanvasRenderingContext2D, s: GameState) {
   ctx.fillStyle = "#0f172a";
   ctx.fillRect(0, 0, WIDTH, HEIGHT);
   drawShip(ctx, s.playerX, PLAYER_Y, s.elapsed);
+  for (const i of s.items) drawItem(ctx, i, s.elapsed);
   ctx.save();
-  ctx.shadowColor = "#fde047";
-  ctx.shadowBlur = 8;
-  ctx.fillStyle = "#fef08a";
   for (const b of s.bullets) {
+    const color = b.style === "normal" ? "#fef08a" : POWER_SPECS[b.style].color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 8;
+    ctx.fillStyle = color;
     ctx.beginPath();
     ctx.roundRect(b.x, b.y, BULLET_W, BULLET_H, 2);
     ctx.fill();
@@ -195,6 +226,7 @@ export function ShooterGame() {
   const [score, setScore] = useState(0);
   const [lives, setLives] = useState(MAX_LIVES);
   const [over, setOver] = useState(false);
+  const [power, setPower] = useState<{ kind: ActivePower["kind"]; sec: number } | null>(null);
   const [records, setRecords] = useState<ScoreRecord[]>([]);
 
   // 저장된 기록은 브라우저에서만 읽을 수 있어서 마운트 후에 불러온다.
@@ -207,6 +239,7 @@ export function ShooterGame() {
     stateRef.current = createState();
     setScore(0);
     setLives(MAX_LIVES);
+    setPower(null);
     setOver(false);
   }, []);
 
@@ -233,6 +266,11 @@ export function ShooterGame() {
       stateRef.current = next;
       if (next.score !== prev.score) setScore(next.score);
       if (next.lives !== prev.lives) setLives(next.lives);
+      const sec = next.power ? Math.ceil(next.power.remaining) : 0;
+      const prevSec = prev.power ? Math.ceil(prev.power.remaining) : 0;
+      if (next.power?.kind !== prev.power?.kind || sec !== prevSec) {
+        setPower(next.power ? { kind: next.power.kind, sec } : null);
+      }
       if (next.over && !prev.over) {
         setOver(true);
         const updated = addRecord(
@@ -281,6 +319,15 @@ export function ShooterGame() {
           </div>
         )}
       </div>
+      <p
+        className="h-6 text-sm font-medium"
+        data-testid="power"
+        style={{ color: power ? POWER_SPECS[power.kind].color : undefined }}
+      >
+        {power
+          ? `${POWER_SPECS[power.kind].label}: ${POWER_SPECS[power.kind].description} (${power.sec}초)`
+          : "기본 총: 총알 1발"}
+      </p>
       <p className="text-sm text-muted-foreground">
         ← → 또는 A / D로 이동, 스페이스로 발사
       </p>
