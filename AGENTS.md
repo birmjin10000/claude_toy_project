@@ -25,3 +25,11 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 - 실행 중인 앱의 런타임 검증은 `next-dev-loop` 스킬(`/_next/mcp` + `agent-browser`)로 한다. 브라우저 확인을 요구하는 다른 스킬(`implement`, `build-prototype` 등)도 같은 도구를 쓴다.
 - `agent-browser`를 세션에서 처음 쓰기 전에 `agent-browser skills get core`를 실행해 설치된 버전의 사용법을 읽고 따른다.
 - Playwright(`e2e/*.spec.ts`, `bun run test:e2e`)는 반복 실행할 E2E 테스트 코드 전용이다. 런타임 검증을 Playwright 스크립트로 대신하지 않는다.
+
+<!-- BEGIN:add-stack-context claude-code -->
+# Claude Code 스킬
+
+- 이 앱의 기능은 Claude Code 프로젝트 스킬로 제공한다. 스킬을 만들거나 고치기 전에 `skill-creator` 스킬을 먼저 읽는다. 공식 출처는 `anthropics/skills`이고, `bunx skills@latest update skill-creator`로 갱신한다.
+- 작업을 시작할 때 Claude Code 공식 문서 색인 https://code.claude.com/docs/llms.txt 에서 스킬 관련 페이지를 찾아 읽는다. 저장소에 복사해 두지 않는다.
+- 문서 내용은 `claude --version`으로 확인한 설치된 Claude Code 버전과 맞춰 본다. 어긋나면 설치된 버전에서 실제로 동작하는 쪽을 따르고 그 차이를 보고한다.
+<!-- END:add-stack-context claude-code -->

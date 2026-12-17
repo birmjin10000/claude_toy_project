@@ -50,3 +50,6 @@ next-env.d.ts
 
 # worktree
 .claude/worktrees
+
+# personal work-style memo for /news-verdict
+notes/work-style.md
