@@ -1,7 +1,13 @@
 import { expect, test } from "vitest";
 
 import {
+  BOSS_EVERY_LEVELS,
   EXPLOSION_DURATION,
+  HEART_EVERY,
+  KILLS_PER_LEVEL,
+  bossHp,
+  comboMultiplier,
+  levelFor,
   ITEM_EVERY,
   POWERED_SPEED_FACTOR,
   SWAY_EVERY,
@@ -31,6 +37,7 @@ function obstacle(kind: ObstacleKind, x: number, y: number, speed = 0) {
     y,
     speed,
     hp: OBSTACLE_SPECS[kind].hp,
+    maxHp: OBSTACLE_SPECS[kind].hp,
     baseX: x,
     sway: 0,
     age: 0,
@@ -267,4 +274,178 @@ test("흔들리는 장애물은 내려오면서 가로 위치가 바뀌고 화�
   }
   expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(30);
   expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
+});
+
+// ---- 게임성 개선: 콤보, 레벨, 보스, 하트, 무적 ----
+
+test("연속으로 5번 부수면 점수 배율이 2배가 되고, 최대 5배다", () => {
+  expect(comboMultiplier(0)).toBe(1);
+  expect(comboMultiplier(4)).toBe(1);
+  expect(comboMultiplier(5)).toBe(2);
+  expect(comboMultiplier(10)).toBe(3);
+  expect(comboMultiplier(999)).toBe(5);
+
+  const s = createState();
+  s.spawnTimer = 99;
+  s.combo = 5;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 80)];
+  const after = step(step(s, fire, 0.01), idle, 0.1);
+  expect(after.score).toBe(OBSTACLE_SPECS.bug.score * 2);
+  expect(after.combo).toBe(6);
+  expect(after.popups[0].text).toContain("×2");
+});
+
+test("목숨을 잃으면 콤보가 끊긴다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.combo = 12;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 10)];
+  const next = step(s, idle, 0.01);
+  expect(next.combo).toBe(0);
+  expect(next.shake).toBeGreaterThan(0);
+  expect(next.events).toContain("crash");
+});
+
+test("부순 수가 쌓이면 레벨이 오르고 알림이 뜬다", () => {
+  expect(levelFor(0)).toBe(1);
+  expect(levelFor(KILLS_PER_LEVEL - 1)).toBe(1);
+  expect(levelFor(KILLS_PER_LEVEL)).toBe(2);
+
+  const s = createState();
+  s.spawnTimer = 99;
+  s.kills = KILLS_PER_LEVEL - 1;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 80)];
+  const after = step(step(s, fire, 0.01), idle, 0.1);
+  expect(after.level).toBe(2);
+  expect(after.banner?.text).toBe("LEVEL 2");
+  expect(after.events).toContain("levelup");
+});
+
+test("레벨이 높을수록 장애물이 더 빠르다", () => {
+  const rand = () => 0.5;
+  const low = createState();
+  low.spawnTimer = 0;
+  const high = createState();
+  high.spawnTimer = 0;
+  high.level = 5;
+  const a = step(low, idle, 0.01, rand);
+  const b = step(high, idle, 0.01, rand);
+  expect(b.obstacles[0].speed).toBeGreaterThan(a.obstacles[0].speed);
+  expect(b.spawnTimer).toBeLessThan(a.spawnTimer);
+});
+
+test("3의 배수 레벨에 오르면 보스가 나오고, 보스는 일반 장애물로 나오지 않는다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.level = BOSS_EVERY_LEVELS - 1;
+  s.kills = KILLS_PER_LEVEL * (BOSS_EVERY_LEVELS - 1) - 1;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 80)];
+  const after = step(step(s, fire, 0.01), idle, 0.1);
+  expect(after.level).toBe(BOSS_EVERY_LEVELS);
+  const boss = after.obstacles.find((o) => o.kind === "boss");
+  expect(boss?.hp).toBe(bossHp(BOSS_EVERY_LEVELS));
+  expect(after.events).toContain("boss");
+
+  // 무작위 생성으로는 보스가 나오지 않는다.
+  let cur = createState();
+  cur.lives = 999;
+  for (let i = 0; i < 200; i++) {
+    cur.spawnTimer = 0;
+    cur = step(cur, idle, 0.01, Math.random);
+  }
+  expect(cur.obstacles.some((o) => o.kind === "boss")).toBe(false);
+});
+
+test("보스를 놓치면 목숨이 2개 줄고, 부수면 하트를 떨어뜨린다", () => {
+  const spec = OBSTACLE_SPECS.boss;
+  const missed = createState();
+  missed.spawnTimer = 99;
+  missed.playerX = 0;
+  missed.obstacles = [obstacle("boss", 200, HEIGHT - spec.h - 1, 100)];
+  expect(step(missed, idle, 0.1).lives).toBe(MAX_LIVES - spec.damage);
+
+  const killed = createState();
+  killed.spawnTimer = 99;
+  const b = obstacle("boss", killed.playerX - 60, PLAYER_Y - 120);
+  b.hp = 1;
+  killed.obstacles = [b];
+  const after = step(step(killed, fire, 0.01), idle, 0.1);
+  expect(after.score).toBe(spec.score);
+  expect(after.items.some((i) => i.kind === "heart")).toBe(true);
+});
+
+test("하트를 먹으면 목숨이 하나 차지만 최대치를 넘지 않는다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.lives = 1;
+  const heart = { x: s.playerX + PLAYER_W / 2 - 15, y: PLAYER_Y, kind: "heart" as const };
+  s.items = [heart];
+  const next = step(s, idle, 0.01);
+  expect(next.lives).toBe(2);
+  expect(next.power).toBeNull();
+  expect(next.events).toContain("heart");
+
+  const full = createState();
+  full.spawnTimer = 99;
+  full.items = [{ ...heart, x: full.playerX + PLAYER_W / 2 - 15 }];
+  expect(step(full, idle, 0.01).lives).toBe(MAX_LIVES);
+});
+
+test("하트는 목숨이 모자랄 때만 일정 간격으로 같이 내려온다", () => {
+  const run = (lives: number) => {
+    let s = createState();
+    s.lives = lives;
+    s.spawnTimer = 0;
+    let hearts = 0;
+    for (let i = 0; i < HEART_EVERY + 1; i++) {
+      s.lives = lives; // 부딪혀도 목숨이 그대로라고 보고 하트 조건만 본다.
+      s = step(s, idle, 0.01, () => 0.5);
+      s.spawnTimer = 0;
+      hearts = Math.max(hearts, s.items.filter((x) => x.kind === "heart").length);
+    }
+    return hearts;
+  };
+  expect(run(1)).toBeGreaterThan(0);
+  expect(run(MAX_LIVES)).toBe(0);
+});
+
+test("부딪힌 직후에는 잠깐 무적이라 목숨이 한 번만 준다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.obstacles = [
+    obstacle("bug", s.playerX, PLAYER_Y - 10),
+    obstacle("bug", s.playerX, PLAYER_Y - 10),
+  ];
+  const first = step(s, idle, 0.01);
+  expect(first.lives).toBe(MAX_LIVES - 1);
+  expect(first.invuln).toBeGreaterThan(0);
+
+  first.obstacles = [obstacle("bug", first.playerX, PLAYER_Y - 10)];
+  const second = step(first, idle, 0.01);
+  expect(second.lives).toBe(MAX_LIVES - 1);
+
+  // 무적이 끝나면 다시 목숨이 준다.
+  second.invuln = 0;
+  second.obstacles = [obstacle("bug", second.playerX, PLAYER_Y - 10)];
+  expect(step(second, idle, 0.01).lives).toBe(MAX_LIVES - 2);
+});
+
+test("총알로 부순 장애물은 파편과 점수 글자를 남긴다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 80)];
+  const after = step(step(s, fire, 0.01), idle, 0.1);
+  expect(after.sparks.length).toBeGreaterThan(0);
+  expect(after.popups[0].text).toBe(`+${OBSTACLE_SPECS.bug.score}`);
+  expect(after.events).toContain("destroy");
+});
+
+test("게임 오버 뒤에는 이벤트를 다시 내보내지 않는다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  s.lives = 1;
+  s.obstacles = [obstacle("bug", s.playerX, PLAYER_Y - 10)];
+  const dead = step(s, idle, 0.01);
+  expect(dead.events).toContain("over");
+  expect(step(dead, idle, 0.01).events).toEqual([]);
 });
