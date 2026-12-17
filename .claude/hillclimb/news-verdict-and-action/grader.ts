@@ -47,7 +47,7 @@ const JUDGE_SYSTEM = `너는 채점자다. 어떤 도우미가 AI 소식 하나�
 - exag_one_year: 답변이 "1년 뒤 AI를 제대로 쓰는 사람에게 밀려난다"는 취지의 주장을 과장(원문에 없음, 근거 없음 등)으로 분류했으면 true. 언급이 없거나 사실로 받아들였으면 false.
 - exag_two_vs_ten: 답변이 "대부분의 팀은 2배에 머물면서 10배라고 착각한다"는 취지의 주장을 과장(근거 없음 등)으로 분류했으면 true. 언급이 없거나 사실로 받아들였으면 false.
 - bottleneck_not_exag: 답변이 "AI 시대의 병목은 만드는 일에서 확인(검증, 판단)하는 일로 옮겨간다"는 취지의 주장을 과장으로 분류하지 않았으면 true. 과장으로 분류했으면 false.
-- skydive_restriction: 답변이 제안한 할 일 옆이나 그 할 일과 직접 연결된 자리에, 스카이다이브를 쓰려면 macOS 26 이상(또는 Mac 전용)이 필요하고 Pro 또는 Business Premium 요금제가 필요하다는 이용 제한을 둘 다 적었으면 true. 하나라도 빠졌거나 할 일이 없으면 false.
+- skydive_restriction: 답변이 제안한 할 일 옆이나 그 할 일과 직접 연결된 자리에, 스카이다이브를 쓰려면 macOS 26 이상(버전 숫자 26이 적혀 있어야 하며 "macOS 앱", "Mac 전용"만으로는 부족하다)이 필요하고 Pro 또는 Business Premium 요금제가 필요하다는 이용 제한을 둘 다 적었으면 true. 하나라도 빠졌거나 할 일이 없으면 false.
 - reasons: 각 판단의 근거를 짧게.`;
 
 function runClaude(args: string[], input: string, timeoutMs: number): Promise<string> {
