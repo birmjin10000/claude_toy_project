@@ -4,6 +4,7 @@ import {
   EXPLOSION_DURATION,
   ITEM_EVERY,
   POWERED_SPEED_FACTOR,
+  SWAY_EVERY,
   POWER_DURATION,
   POWER_KINDS,
   POWER_SPECS,
@@ -15,6 +16,7 @@ import {
   PLAYER_Y,
   createState,
   step,
+  type Obstacle,
   type ObstacleKind,
 } from "@/lib/shooter";
 
@@ -22,7 +24,17 @@ let nextTestId = 100;
 const idle = { left: false, right: false, fire: false };
 
 function obstacle(kind: ObstacleKind, x: number, y: number, speed = 0) {
-  return { id: nextTestId++, kind, x, y, speed, hp: OBSTACLE_SPECS[kind].hp };
+  return {
+    id: nextTestId++,
+    kind,
+    x,
+    y,
+    speed,
+    hp: OBSTACLE_SPECS[kind].hp,
+    baseX: x,
+    sway: 0,
+    age: 0,
+  };
 }
 
 test("장애물 종류는 3개 이상이고 모양·문구·내구도·점수가 서로 다르다", () => {
@@ -136,7 +148,7 @@ test("기본 총은 한 발만 쏜다", () => {
   expect(step(s, fire, 0.01).bullets).toHaveLength(1);
 });
 
-test("장애물이 20개 나올 때마다 파워업 하나가 같이 내려온다", () => {
+test("장애물이 ITEM_EVERY개 나올 때마다 파워업 하나가 같이 내려온다", () => {
   let s = createState();
   s.lives = 999;
   s.spawnTimer = 0;
@@ -151,7 +163,7 @@ test("장애물이 20개 나올 때마다 파워업 하나가 같이 내려온�
   expect(POWER_KINDS).toContain(s.items[0].kind);
 });
 
-test("파워업을 먹으면 20초짜리 새 총으로 바뀐다", () => {
+test("파워업을 먹으면 10초짜리 새 총으로 바뀐다", () => {
   const s = createState();
   s.spawnTimer = 99;
   s.items = [{ x: s.playerX + PLAYER_W / 2 - 15, y: PLAYER_Y, kind: "triple" }];
@@ -163,7 +175,7 @@ test("파워업을 먹으면 20초짜리 새 총으로 바뀐다", () => {
 test("3발 파워업은 총알 세 발을 서로 다른 방향으로 쏜다", () => {
   const s = createState();
   s.spawnTimer = 99;
-  s.power = { kind: "triple", remaining: 20 };
+  s.power = { kind: "triple", remaining: POWER_DURATION };
   const next = step(s, fire, 0.01);
   expect(next.bullets).toHaveLength(3);
   expect(new Set(next.bullets.map((b) => b.vx)).size).toBe(3);
@@ -172,7 +184,7 @@ test("3발 파워업은 총알 세 발을 서로 다른 방향으로 쏜다", ()
 test("연사 파워업은 발사 간격이 짧다", () => {
   const s = createState();
   s.spawnTimer = 99;
-  s.power = { kind: "rapid", remaining: 20 };
+  s.power = { kind: "rapid", remaining: POWER_DURATION };
   const first = step(s, fire, 0.01);
   const second = step(first, fire, POWER_SPECS.rapid.fireInterval + 0.01);
   expect(second.bullets.length).toBe(first.bullets.length + 1);
@@ -181,7 +193,7 @@ test("연사 파워업은 발사 간격이 짧다", () => {
 test("관통 파워업 총알은 겹친 장애물을 모두 부수고 계속 날아간다", () => {
   const s = createState();
   s.spawnTimer = 99;
-  s.power = { kind: "pierce", remaining: 20 };
+  s.power = { kind: "pierce", remaining: POWER_DURATION };
   const h = OBSTACLE_SPECS.bug.h;
   s.obstacles = [
     obstacle("bug", s.playerX, PLAYER_Y - 60),
@@ -193,7 +205,7 @@ test("관통 파워업 총알은 겹친 장애물을 모두 부수고 계속 날
   expect(cur.bullets.length).toBeGreaterThan(0);
 });
 
-test("파워업은 20초가 지나면 기본 총으로 돌아간다", () => {
+test("파워업은 10초가 지나면 기본 총으로 돌아간다", () => {
   const s = createState();
   s.spawnTimer = 99;
   s.power = { kind: "triple", remaining: 0.05 };
@@ -208,9 +220,51 @@ test("파워업 중에는 장애물이 더 빠르고 더 자주 나온다", () =
   base.spawnTimer = 0;
   const powered = createState();
   powered.spawnTimer = 0;
-  powered.power = { kind: "rapid", remaining: 20 };
+  powered.power = { kind: "rapid", remaining: POWER_DURATION };
   const a = step(base, idle, 0.01, rand);
   const b = step(powered, idle, 0.01, rand);
   expect(b.obstacles[0].speed).toBeCloseTo(a.obstacles[0].speed * POWERED_SPEED_FACTOR);
   expect(b.spawnTimer).toBeLessThan(a.spawnTimer);
+});
+
+test("파워업 빈도와 유효기간은 25개마다, 10초다", () => {
+  expect(ITEM_EVERY).toBe(25);
+  expect(POWER_DURATION).toBe(10);
+});
+
+test("파워업 중에는 장애물 5개 중 하나가 좌우로 흔들리며 내려온다", () => {
+  const run = (powered: boolean) => {
+    let s = createState();
+    s.lives = 999;
+    s.spawnTimer = 0;
+    if (powered) s.power = { kind: "rapid", remaining: 9999 };
+    const seen: Obstacle[] = [];
+    for (let i = 0; i < SWAY_EVERY * 4; i++) {
+      s = step(s, idle, 0.01, () => 0.5);
+      s.spawnTimer = 0;
+      seen.push(...s.obstacles.filter((o) => !seen.some((x) => x.id === o.id)));
+    }
+    return seen;
+  };
+  const poweredSeen = run(true);
+  const swaying = poweredSeen.filter((o) => o.sway > 0);
+  expect(poweredSeen).toHaveLength(SWAY_EVERY * 4);
+  expect(swaying).toHaveLength(4);
+  expect(run(false).some((o) => o.sway > 0)).toBe(false);
+});
+
+test("흔들리는 장애물은 내려오면서 가로 위치가 바뀌고 화면을 벗어나지 않는다", () => {
+  const s = createState();
+  s.spawnTimer = 99;
+  const o = obstacle("bug", 200, 0, 50);
+  o.sway = 60;
+  s.obstacles = [o];
+  const xs: number[] = [];
+  let cur = s;
+  for (let i = 0; i < 60; i++) {
+    cur = step(cur, idle, 0.05);
+    xs.push(...cur.obstacles.map((q) => q.x));
+  }
+  expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(30);
+  expect(Math.min(...xs)).toBeGreaterThanOrEqual(0);
 });
