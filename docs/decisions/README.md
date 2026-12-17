@@ -4,5 +4,5 @@
 
 - [ui-composition](ui-composition.md) — Read when choosing UI components, page composition, visual tokens, or custom interface boundaries.
 - [dependency-versions](dependency-versions.md) — Read when upgrading dependencies, pinning versions, or wondering why TypeScript stays on 6.x.
-- [llm-provider](llm-provider.md) — Read when calling a language model, choosing a model, or adding web lookup for source checks.
+- [llm-provider](llm-provider.md) — Read when adding a feature that needs a language model or web lookup for source checks, or when tempted to call an LLM API directly.
 - [skill-installation](skill-installation.md) — Read when installing, updating, or editing project skills, or wondering why `.claude/skills` holds copies instead of symlinks.
