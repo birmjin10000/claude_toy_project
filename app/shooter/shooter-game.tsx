@@ -228,9 +228,9 @@ export function ShooterGame() {
           )}
           {phase === "ready" && (
             <Overlay>
-              <p className="text-3xl font-bold">슈팅 게임</p>
+              <p className="text-3xl font-bold">버그 버스터</p>
               <p className="text-center text-sm leading-relaxed text-white/80">
-                버그, TODO, 기술 부채를 쏴서 부수세요.
+                배포 전에 버그, TODO, 기술 부채를 쏴서 부수세요.
                 <br />
                 연속으로 부술수록 점수 배율이 올라가고,
                 <br />
